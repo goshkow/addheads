@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CompletableFuture;
@@ -44,6 +45,7 @@ public final class SkinService {
             .connectTimeout(Duration.ofSeconds(5L))
             .build();
     private Schedulers.Handle refreshTask = Schedulers.Handle.NONE;
+    private final Set<Schedulers.Handle> pendingAsync = ConcurrentHashMap.newKeySet();
 
     public SkinService(AddHeads plugin) {
         this.plugin = plugin;
@@ -57,12 +59,38 @@ public final class SkinService {
             // (tab list names) is dispatched back inside refreshOnlinePlayers().
             refreshTask = Schedulers.runAsyncTimer(plugin, this::refreshOnlinePlayers, refreshTicks, refreshTicks);
         }
-        Schedulers.runAsync(plugin, this::refreshOnlinePlayers);
+        scheduleAsync(this::refreshOnlinePlayers, 0L);
     }
 
     public void stop() {
         refreshTask.cancel();
         refreshTask = Schedulers.Handle.NONE;
+        // One-shot async lookups queued before shutdown must not outlive the
+        // plugin, or Paper nags about tasks still owned by a disabled plugin.
+        for (Schedulers.Handle handle : pendingAsync) {
+            handle.cancel();
+        }
+        pendingAsync.clear();
+    }
+
+    /**
+     * Schedules a fire-and-forget async task and remembers its handle so
+     * {@link #stop()} can cancel it while it is still queued. The handle is
+     * dropped from the set as soon as the task starts running.
+     */
+    private Schedulers.Handle scheduleAsync(Runnable task, long delayTicks) {
+        Schedulers.Handle[] holder = new Schedulers.Handle[1];
+        Runnable tracked = () -> {
+            pendingAsync.remove(holder[0]);
+            task.run();
+        };
+        holder[0] = delayTicks > 0L
+                ? Schedulers.runAsyncLater(plugin, tracked, delayTicks)
+                : Schedulers.runAsync(plugin, tracked);
+        if (holder[0] != Schedulers.Handle.NONE) {
+            pendingAsync.add(holder[0]);
+        }
+        return holder[0];
     }
 
     public void clear() {
@@ -83,7 +111,7 @@ public final class SkinService {
         // Resolution blocks on SkinsRestorer/Mojang HTTPS lookups, so the
         // public entry point always defers the work to an async thread. On
         // Paper that is the async pool, on Folia the async scheduler.
-        Schedulers.runAsync(plugin, () -> refreshNow(playerId, playerName));
+        scheduleAsync(() -> refreshNow(playerId, playerName), 0L);
     }
 
     private void refreshNow(UUID playerId, String playerName) {
@@ -107,7 +135,7 @@ public final class SkinService {
         if (playerId == null) {
             return;
         }
-        Schedulers.runAsyncLater(plugin, () -> refreshNow(playerId, playerName), delayTicks);
+        scheduleAsync(() -> refreshNow(playerId, playerName), delayTicks);
     }
 
     public void refreshOnlinePlayers() {
@@ -140,7 +168,7 @@ public final class SkinService {
         // (the server thread on Paper, a region thread on Folia) on
         // SkinsRestorer/Mojang HTTPS lookups. Renderers fall back to a
         // name-based lookup while the cache is warmed asynchronously.
-        Schedulers.runAsync(plugin, () -> refreshNow(playerId, playerName));
+        scheduleAsync(() -> refreshNow(playerId, playerName), 0L);
         return null;
     }
 

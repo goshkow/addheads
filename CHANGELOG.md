@@ -8,6 +8,7 @@
 - Updated the Adventure API to 5.2.0 (bundled with Paper 26.4), kept the existing head/object component rendering.
 - Updated build tooling: Maven compiler plugin 3.16.0, Surefire 3.7.0, JUnit Jupiter 6.1.3, Mockito 5.25.0, Gson 2.15.0.
 - Fixed a `NoClassDefFoundError` on servers without ProtocolLib: all ProtocolLib types are now isolated in a nested `Impl` class that is only loaded when ProtocolLib is present, so the plugin enables and falls back to the global player-list head path.
+- Fixed shutdown races: scheduling through a disabled plugin no longer throws `IllegalPluginAccessException` (async skin lookups finishing after `onDisable` are dropped), and queued one-shot async skin tasks are cancelled on disable so Paper no longer nags about unshut-down async tasks.
 
 ## 1.3.0
 

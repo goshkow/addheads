@@ -45,6 +45,7 @@ class SkinServiceThreadingTest {
     void setUp() {
         scheduler = mock(BukkitScheduler.class);
         plugin = mock(AddHeads.class);
+        when(plugin.isEnabled()).thenReturn(true);
         bukkit = mockStatic(Bukkit.class);
         bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
         bukkit.when(Bukkit::getPluginManager).thenReturn(mock(PluginManager.class));
@@ -147,5 +148,25 @@ class SkinServiceThreadingTest {
         verify(scheduler).runTask(eq(plugin), any(Runnable.class));
         // Resolving an unknown player must not queue additional async work.
         verify(scheduler, never()).runTaskAsynchronously(eq(plugin), any(Runnable.class));
+    }
+
+    @Test
+    void disabledPluginDropsSchedulingInsteadOfThrowing() {
+        when(plugin.isEnabled()).thenReturn(false);
+
+        skinService.refreshLater(UUID.randomUUID(), "Steve", 40L);
+
+        verify(scheduler, never()).runTaskLaterAsynchronously(any(), any(Runnable.class), anyLong());
+    }
+
+    @Test
+    void stopCancelsQueuedOneShotAsyncTasks() {
+        BukkitTask task = mock(BukkitTask.class);
+        when(scheduler.runTaskLaterAsynchronously(any(), any(Runnable.class), anyLong())).thenReturn(task);
+
+        skinService.refreshLater(UUID.randomUUID(), "Steve", 40L);
+        skinService.stop();
+
+        verify(task).cancel();
     }
 }
