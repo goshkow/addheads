@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- Updated the plugin to Paper 26.4.1: the build now targets `io.papermc.paper:paper-api:26.4.1.build.81-alpha` instead of Purpur `1.21.11`, following Mojang's new year-based versioning scheme.
+- Raised the minimum Java version from 21 to 25, as required by Paper 26.4.
+- Set `api-version` to `26.4` in `plugin.yml`.
+- Updated the Adventure API to 5.2.0 (bundled with Paper 26.4), kept the existing head/object component rendering.
+- Updated build tooling: Maven compiler plugin 3.16.0, Surefire 3.7.0, JUnit Jupiter 6.1.3, Mockito 5.25.0, Gson 2.15.0.
+- Fixed a `NoClassDefFoundError` on servers without ProtocolLib: all ProtocolLib types are now isolated in a nested `Impl` class that is only loaded when ProtocolLib is present, so the plugin enables and falls back to the global player-list head path.
+
 ## 1.3.0
 
 - Stopped rewriting `components.minimessage-support` inside TAB's own `config.yml`; the server owner's TAB parser mode is left untouched (#6).

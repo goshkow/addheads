@@ -32,8 +32,8 @@ AddHeads also exposes a public API and PlaceholderAPI outputs so other plugins c
 
 ### Requirements
 
-- Paper / Purpur / Folia `1.21.11+`
-- Java `21`
+- Paper / Purpur / Folia `26.4+`
+- Java `25`
 
 Optional:
 
@@ -42,7 +42,7 @@ Optional:
 
 ### Installation
 
-1. Build or download `AddHeads-1.3.0.jar`.
+1. Build or download `AddHeads-1.4.0.jar`.
 2. Place it into your server `plugins/` folder.
 3. Start or restart the server.
 4. Edit `config.yml` and `languages/*.yml` if needed.
@@ -219,8 +219,8 @@ AddHeads не перехватывает форматирование чата �
 
 ### Требования
 
-- Paper / Purpur / Folia `1.21.11+`
-- Java `21`
+- Paper / Purpur / Folia `26.4+`
+- Java `25`
 
 Опционально:
 
@@ -229,7 +229,7 @@ AddHeads не перехватывает форматирование чата �
 
 ### Установка
 
-1. Соберите или скачайте `AddHeads-1.3.0.jar`.
+1. Соберите или скачайте `AddHeads-1.4.0.jar`.
 2. Положите его в папку `plugins/`.
 3. Запустите или перезапустите сервер.
 4. При необходимости отредактируйте `config.yml` и `languages/*.yml`.
