@@ -23,6 +23,7 @@ public final class TabApiBridge {
 
     private static final String RELATIONAL_PLACEHOLDER = "%rel_addhead_tab_head%";
     private static final int PLACEHOLDER_REFRESH_MS = 1000;
+    private static final long PREFIX_SYNC_TICKS = 20L;
     private static final LegacyComponentSerializer LEGACY_AMPERSAND = LegacyComponentSerializer.builder()
             .character('&')
             .hexColors()
@@ -39,6 +40,7 @@ public final class TabApiBridge {
     private Object relationalPlaceholder;
     private Object playerLoadHandler;
     private Object tabLoadHandler;
+    private Schedulers.Handle prefixSyncTask = Schedulers.Handle.NONE;
 
     public TabApiBridge(AddHeads plugin) {
         this.plugin = plugin;
@@ -70,6 +72,7 @@ public final class TabApiBridge {
             registerHandlers();
             Schedulers.runGlobal(plugin, this::refreshAll);
             Schedulers.runGlobalLater(plugin, this::refreshAll, 40L);
+            prefixSyncTask = Schedulers.runGlobalTimer(plugin, this::syncPrefixes, PREFIX_SYNC_TICKS, PREFIX_SYNC_TICKS);
             plugin.getLogger().info("TAB detected. Direct TAB API tablist compatibility is enabled.");
             return true;
         } catch (ReflectiveOperationException | RuntimeException exception) {
@@ -80,6 +83,8 @@ public final class TabApiBridge {
     }
 
     public void stop() {
+        prefixSyncTask.cancel();
+        prefixSyncTask = Schedulers.Handle.NONE;
         clearAll();
         unregister(playerLoadHandler);
         unregister(tabLoadHandler);
@@ -389,17 +394,12 @@ public final class TabApiBridge {
         }
 
         String currentCustom = invokeString(formatManager, "getCustomPrefix", tabPlayer);
-        if (currentCustom == null) {
+        if (currentCustom == null || !currentCustom.startsWith(RELATIONAL_PLACEHOLDER)) {
             return;
         }
 
-        String stripped = stripOwnPlaceholder(currentCustom);
-        if (stripped.equals(currentCustom)) {
-            return;
-        }
-
-        String restored = stripped.isBlank() ? null : stripped;
-        setStringValue(formatManager, "setPrefix", tabPlayer, restored);
+        // null hands the prefix back to TAB, which keeps it up to date.
+        setStringValue(formatManager, "setPrefix", tabPlayer, null);
     }
 
     private String resolveEffectivePrefix(Object tabPlayer) {
@@ -408,11 +408,56 @@ public final class TabApiBridge {
             return "";
         }
 
-        String currentCustom = invokeString(formatManager, "getCustomPrefix", tabPlayer);
-        if (currentCustom != null) {
-            return stripOwnPlaceholder(currentCustom);
+        return selectBasePrefix(
+                invokeString(formatManager, "getCustomPrefix", tabPlayer),
+                invokeString(formatManager, "getOriginalRawPrefix", tabPlayer)
+        );
+    }
+
+    /**
+     * Picks the prefix the head is prepended to. A custom prefix that starts
+     * with our own placeholder is one we set earlier, so it may hold the prefix
+     * of a group the player no longer has; TAB's configured prefix is the
+     * current one. Custom prefixes set by other plugins are kept.
+     */
+    static String selectBasePrefix(String customPrefix, String originalPrefix) {
+        if (customPrefix != null && !customPrefix.startsWith(RELATIONAL_PLACEHOLDER)) {
+            return customPrefix;
         }
-        return invokeString(formatManager, "getOriginalRawPrefix", tabPlayer);
+        return originalPrefix == null ? "" : originalPrefix;
+    }
+
+    /**
+     * Our custom prefix hides TAB's own update after a group change, so
+     * re-apply it for players whose configured prefix has changed. TAB has no
+     * group change event, so this polls once a second. Methods are looked up
+     * once per run, not per player.
+     */
+    private void syncPrefixes() {
+        Object formatManager = invoke(tabApi, "getTabListFormatManager");
+        if (formatManager == null) {
+            return;
+        }
+        Object[] tabPlayers = getOnlineTabPlayers();
+        if (tabPlayers.length == 0) {
+            return;
+        }
+        Method customPrefix = findMethod(formatManager, "getCustomPrefix");
+        Method originalPrefix = findMethod(formatManager, "getOriginalRawPrefix");
+        for (Object tabPlayer : tabPlayers) {
+            String custom = invokeString(formatManager, customPrefix, tabPlayer);
+            String original = invokeString(formatManager, originalPrefix, tabPlayer);
+            if (needsPrefixSync(custom, original)) {
+                applyFormatting(tabPlayer);
+            }
+        }
+    }
+
+    static boolean needsPrefixSync(String customPrefix, String originalPrefix) {
+        return customPrefix != null
+                && originalPrefix != null
+                && customPrefix.startsWith(RELATIONAL_PLACEHOLDER)
+                && !customPrefix.equals(RELATIONAL_PLACEHOLDER + originalPrefix);
     }
 
     private String resolveCurrentValue(Object tabPlayer, String customMethod, String originalMethod, String fallback) {
@@ -516,31 +561,27 @@ public final class TabApiBridge {
     }
 
     private String invokeString(Object target, String methodName, Object argument) {
-        if (target == null || argument == null) {
+        return target == null ? null : invokeString(target, findMethod(target, methodName), argument);
+    }
+
+    private String invokeString(Object target, Method method, Object argument) {
+        if (method == null || argument == null) {
             return null;
         }
         try {
-            for (Method method : target.getClass().getMethods()) {
-                if (!method.getName().equals(methodName) || method.getParameterCount() != 1) {
-                    continue;
-                }
-                Object value = method.invoke(target, argument);
-                return value instanceof String text ? text : null;
-            }
+            return method.invoke(target, argument) instanceof String text ? text : null;
         } catch (ReflectiveOperationException ignored) {
             return null;
         }
-        return null;
     }
 
-    private String stripOwnPlaceholder(String prefix) {
-        if (prefix == null) {
-            return "";
+    private Method findMethod(Object target, String methodName) {
+        for (Method method : target.getClass().getMethods()) {
+            if (method.getName().equals(methodName) && method.getParameterCount() == 1) {
+                return method;
+            }
         }
-        if (prefix.startsWith(RELATIONAL_PLACEHOLDER)) {
-            return prefix.substring(RELATIONAL_PLACEHOLDER.length());
-        }
-        return prefix;
+        return null;
     }
 
     private String nullToEmpty(String value) {

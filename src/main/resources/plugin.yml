@@ -1,13 +1,13 @@
 name: AddHeads
 main: goshkow.addhead.AddHeads
-version: 1.3.0
-api-version: "1.21"
+version: 1.4.0
+api-version: "26.4"
 folia-supported: true
 description: |
   AddHeads
   A plugin that adds player heads to chat, the in-game player list, and exposes a reusable head API.
   Author: goshkow (c) 2026
-  Works on Purpur/Paper 1.21.11+.
+  Works on Paper 26.4+ (Java 25).
 softdepend: [PlaceholderAPI, SkinsRestorer, ProtocolLib, TAB]
 commands:
   addhead:

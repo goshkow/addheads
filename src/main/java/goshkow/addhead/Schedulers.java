@@ -54,6 +54,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runGlobal(Plugin plugin, Runnable task) {
+        if (!canSchedule(plugin)) {
+            return Handle.NONE;
+        }
         if (FOLIA) {
             return Folia.runGlobal(plugin, task);
         }
@@ -69,6 +72,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runGlobalLater(Plugin plugin, Runnable task, long delayTicks) {
+        if (!canSchedule(plugin)) {
+            return Handle.NONE;
+        }
         long delay = Math.max(0L, delayTicks);
         if (FOLIA) {
             return Folia.runGlobalLater(plugin, task, delay);
@@ -86,6 +92,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runGlobalTimer(Plugin plugin, Runnable task, long delayTicks, long periodTicks) {
+        if (!canSchedule(plugin)) {
+            return Handle.NONE;
+        }
         long delay = Math.max(0L, delayTicks);
         long period = Math.max(1L, periodTicks);
         if (FOLIA) {
@@ -106,6 +115,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runFor(Plugin plugin, Entity entity, Runnable task) {
+        if (!canSchedule(plugin)) {
+            return Handle.NONE;
+        }
         if (FOLIA && entity != null && entity.getScheduler() != null) {
             return Folia.runFor(plugin, entity, task);
         }
@@ -122,6 +134,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runForLater(Plugin plugin, Entity entity, Runnable task, long delayTicks) {
+        if (!canSchedule(plugin)) {
+            return Handle.NONE;
+        }
         long delay = Math.max(0L, delayTicks);
         if (FOLIA && entity != null && entity.getScheduler() != null) {
             return Folia.runForLater(plugin, entity, task, delay);
@@ -138,6 +153,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runAsync(Plugin plugin, Runnable task) {
+        if (!canSchedule(plugin)) {
+            return Handle.NONE;
+        }
         if (FOLIA) {
             return Folia.runAsync(plugin, task);
         }
@@ -154,6 +172,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runAsyncLater(Plugin plugin, Runnable task, long delayTicks) {
+        if (!canSchedule(plugin)) {
+            return Handle.NONE;
+        }
         long delay = Math.max(0L, delayTicks);
         if (FOLIA) {
             return Folia.runAsyncLater(plugin, task, delay);
@@ -171,6 +192,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runAsyncTimer(Plugin plugin, Runnable task, long delayTicks, long periodTicks) {
+        if (!canSchedule(plugin)) {
+            return Handle.NONE;
+        }
         long delay = Math.max(0L, delayTicks);
         long period = Math.max(1L, periodTicks);
         if (FOLIA) {
@@ -181,6 +205,16 @@ public final class Schedulers {
 
     private static Handle handle(org.bukkit.scheduler.BukkitTask task) {
         return task == null ? Handle.NONE : task::cancel;
+    }
+
+    /**
+     * Scheduling a task on a disabled plugin throws
+     * {@link org.bukkit.plugin.IllegalPluginAccessException}. Async skin
+     * lookups can finish after {@code onDisable} started, so every entry
+     * point silently drops the task instead.
+     */
+    private static boolean canSchedule(Plugin plugin) {
+        return plugin != null && plugin.isEnabled();
     }
 
     private static boolean detectFolia() {
