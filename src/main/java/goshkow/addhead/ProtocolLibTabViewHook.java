@@ -63,7 +63,7 @@ public final class ProtocolLibTabViewHook {
             return false;
         }
 
-        if (Bukkit.getPluginManager().getPlugin("ProtocolLib") == null) {
+        if (!Bukkit.getPluginManager().isPluginEnabled("ProtocolLib")) {
             plugin.getLogger().warning("ProtocolLib not found. Falling back to global player-list head rendering.");
             return false;
         }
@@ -157,10 +157,11 @@ public final class ProtocolLibTabViewHook {
             return null;
         }
 
-        TextComponent.Builder builder = Component.text();
+        // ComponentBuilder.build() has different JVM return types in Adventure 4 and 5.
+        Component formatted = Component.empty();
         String prefix = team.getPrefix();
         if (prefix != null && !prefix.isEmpty()) {
-            builder.append(LegacyComponentSerializer.legacySection().deserialize(prefix));
+            formatted = formatted.append(LegacyComponentSerializer.legacySection().deserialize(prefix));
         }
 
         Component nameComponent = Component.text(target.getName());
@@ -171,14 +172,14 @@ public final class ProtocolLibTabViewHook {
                 nameComponent = nameComponent.color(named);
             }
         }
-        builder.append(nameComponent);
+        formatted = formatted.append(nameComponent);
 
         String suffix = team.getSuffix();
         if (suffix != null && !suffix.isEmpty()) {
-            builder.append(LegacyComponentSerializer.legacySection().deserialize(suffix));
+            formatted = formatted.append(LegacyComponentSerializer.legacySection().deserialize(suffix));
         }
 
-        return builder.build();
+        return formatted;
     }
 
     private NamedTextColor toNamedTextColor(ChatColor color) {

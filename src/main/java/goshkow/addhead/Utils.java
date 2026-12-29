@@ -1,25 +1,21 @@
 package goshkow.addhead;
 
-import com.destroystokyo.paper.profile.PlayerProfile;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import goshkow.addhead.api.AddHeadsAPI;
+import goshkow.addhead.api.AddHeadsProvider;
+import goshkow.addhead.api.SkinTexture;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.ShadowColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.object.ObjectContents;
-import net.kyori.adventure.text.object.PlayerHeadObjectContents;
 import org.bukkit.Bukkit;
-import org.bukkit.entity.Player;
 
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collection;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,17 +23,35 @@ import java.util.regex.Pattern;
 /**
  * Shared formatting and skin-resolution helpers.
  *
- * <p>All outputs resolve textures in the same order:
- * SkinsRestorer, live Paper profile, then the original wrapped profile.</p>
+ * <p>Renderers use the shared cache. Only SkinService resolves remote skins.</p>
  */
 public final class Utils {
 
     private static final Key DEFAULT_FONT = Key.key("minecraft", "default");
     private static final String HEAD_SEPARATOR = "\u200C";
+    private static final Pattern PLAYER_NAME = Pattern.compile("[a-zA-Z0-9_]{1,16}");
+    private static final Pattern TEXTURE_HASH = Pattern.compile("[a-fA-F0-9]{1,64}");
     private static final Pattern TEXTURE_URL_PATTERN =
-            Pattern.compile("https?://textures\\.minecraft\\.net/texture/([A-Za-z0-9]+)");
+            Pattern.compile("https?://textures\\.minecraft\\.net/texture/(" + TEXTURE_HASH.pattern() + ")");
+    private static final boolean PLAYER_HEADS_AVAILABLE = detectPlayerHeads();
 
     private Utils() {
+    }
+
+    // Keep references to Adventure 4.25 classes inside NativeHead so the JVM can
+    // link Utils on Paper 1.21.4–1.21.8, where those classes don't exist.
+    private static boolean detectPlayerHeads() {
+        try {
+            Class.forName("net.kyori.adventure.text.object.PlayerHeadObjectContents", false, Component.class.getClassLoader());
+            String version = Bukkit.getServer() == null ? null : Bukkit.getMinecraftVersion();
+            return version == null || !version.matches("1\\.21(?:\\.[0-8])?");
+        } catch (ClassNotFoundException | LinkageError ignored) {
+            return false;
+        }
+    }
+
+    public static boolean supportsPlayerHeads() {
+        return PLAYER_HEADS_AVAILABLE;
     }
 
     public static Component prependHead(SkinService skinService, Component message, UUID playerId, String playerName) {
@@ -89,22 +103,8 @@ public final class Utils {
 
     public static Component createHeadComponent(SkinService skinService, UUID playerId, String playerName, boolean shadowEnabled) {
         String resolvedName = resolveName(playerId, playerName);
-        PlayerHeadObjectContents.Builder builder = ObjectContents.playerHead()
-                .name(resolvedName)
-                .hat(true);
-
-        if (playerId != null) {
-            builder.id(playerId);
-        }
-
         TextureData textureData = getCurrentTextureData(skinService, playerId, resolvedName);
-        if (textureData != null) {
-            applyResolvedProperties(builder, List.of(
-                    new ResolvedProperty("textures", textureData.value, textureData.signature)
-            ));
-        }
-
-        return applyHeadStyle(Component.object(builder.build()), resolvedName, shadowEnabled);
+        return renderHead(playerId, resolvedName, textureData, shadowEnabled);
     }
 
     public static Component createTabHeadComponent(SkinService skinService, UUID playerId, String playerName, boolean shadowEnabled) {
@@ -117,41 +117,35 @@ public final class Utils {
 
     public static Component createHeadComponent(UUID playerId, String playerName, boolean shadowEnabled) {
         String resolvedName = resolveName(playerId, playerName);
+        return renderHead(playerId, resolvedName, getCurrentTextureData(playerId, resolvedName), shadowEnabled);
+    }
 
-        PlayerHeadObjectContents.Builder builder = ObjectContents.playerHead()
-                .name(resolvedName)
-                .hat(true);
-
-        if (playerId != null) {
-            builder.id(playerId);
+    private static Component renderHead(UUID id, String resolvedName, TextureData texture, boolean shadowEnabled) {
+        String name = isPlayerName(resolvedName) ? resolvedName : null;
+        if (texture == null || texture.value == null || texture.value.isBlank()) {
+            texture = null;
+            // Both fields without properties make a static default skin. Send a
+            // single identifier so the client can resolve a dynamic profile.
+            if (preferName(id, name)) {
+                id = null;
+            } else {
+                name = null;
+            }
         }
-
-        Collection<ResolvedProperty> properties = resolveSkinProperties(playerId, resolvedName);
-        if (!properties.isEmpty()) {
-            applyResolvedProperties(builder, properties);
-        }
-
-        return applyHeadStyle(Component.object(builder.build()), resolvedName, shadowEnabled);
+        Component head = supportsPlayerHeads()
+                ? NativeHead.create(id, name, texture).hoverEvent(HoverEvent.showText(Component.text(resolvedName)))
+                : LegacyHead.create(id, name, texture);
+        return shadowEnabled ? head : head.shadowColor(ShadowColor.none());
     }
 
     public static TextureData getCurrentTextureData(SkinService skinService, UUID playerId, String playerName) {
-        if (skinService != null) {
-            TextureData cached = skinService.getTexture(playerId, playerName);
-            if (cached != null) {
-                return cached;
-            }
-        }
-        return null;
+        return skinService == null ? null : skinService.getTexture(playerId, playerName);
     }
 
     public static TextureData getCurrentTextureData(UUID playerId, String playerName) {
-        String resolvedName = resolveName(playerId, playerName);
-        for (ResolvedProperty property : resolveSkinProperties(playerId, resolvedName)) {
-            if ("textures".equals(property.name) && property.value != null && !property.value.isBlank()) {
-                return new TextureData(property.value, property.signature);
-            }
-        }
-        return null;
+        AddHeadsProvider provider = AddHeadsAPI.provider();
+        SkinTexture texture = provider == null ? null : provider.getSkinTexture(playerId, playerName);
+        return texture == null ? null : new TextureData(texture.value(), texture.signature());
     }
 
     public static String resolveName(UUID playerId, String playerName) {
@@ -177,16 +171,16 @@ public final class Utils {
     }
 
     public static String buildTabId(UUID playerId) {
-        return playerId == null ? "" : "<head:id:" + playerId + ">";
+        return buildTabHeadMarkup(playerId, null, null);
     }
 
     public static String buildTabName(String playerName) {
-        return playerName == null || playerName.isBlank() ? "" : "<head:name:" + playerName + ">";
+        return buildTabHeadMarkup(null, playerName, null);
     }
 
     public static String buildTabTexture(SkinService skinService, UUID playerId, String playerName) {
         String hash = buildTabTextureHash(skinService, playerId, playerName);
-        return hash.isBlank() ? "" : "<head:texture:" + hash + ">";
+        return buildTabHeadMarkup(null, null, hash);
     }
 
     /**
@@ -200,12 +194,7 @@ public final class Utils {
      */
     public static String buildTabTextureHash(SkinService skinService, UUID playerId, String playerName) {
         TextureData texture = getCurrentTextureData(skinService, playerId, playerName);
-        if (texture == null || texture.value == null || texture.value.isBlank()) {
-            return "";
-        }
-
-        String hash = extractTextureHash(texture.value);
-        return hash == null || hash.isBlank() ? "" : hash;
+        return texture == null ? "" : texture.hash;
     }
 
     /**
@@ -225,16 +214,29 @@ public final class Utils {
      * @return TAB-compatible head markup or an empty string
      */
     public static String buildTabHeadMarkup(UUID playerId, String playerName, String textureHash) {
-        if (textureHash != null && !textureHash.isBlank()) {
-            return "<head_texture:" + textureHash + ">";
+        if (textureHash != null && TEXTURE_HASH.matcher(textureHash).matches()) {
+            return supportsPlayerHeads() ? "<head_texture:" + textureHash + ">" : LegacyHead.SYMBOL;
         }
-        if (playerId != null) {
-            return "<head:" + playerId + ">";
+        return buildMiniMessageHead(playerId, playerName);
+    }
+
+    /** Standard MiniMessage accepts an identity, not TAB's texture-hash extension. */
+    public static String buildMiniMessageHead(UUID playerId, String playerName) {
+        if (playerId == null && !isPlayerName(playerName)) {
+            return "";
         }
-        if (playerName != null && !playerName.isBlank() && playerName.length() <= 16) {
-            return "<head:" + playerName + ">";
-        }
-        return "";
+        String identity = preferName(playerId, playerName) ? playerName : playerId.toString();
+        return supportsPlayerHeads() ? "<head:" + identity + ">" : LegacyHead.SYMBOL;
+    }
+
+    private static boolean isPlayerName(String name) {
+        return name != null && PLAYER_NAME.matcher(name).matches();
+    }
+
+    private static boolean preferName(UUID id, String name) {
+        // Offline-mode UUIDs are not Mojang account ids. Older MiniMessage
+        // versions also parse only version-4 UUIDs as UUIDs.
+        return (id == null || id.version() != 4) && isPlayerName(name);
     }
 
     public static String buildSignedTextureValue(SkinService skinService, UUID playerId, String playerName) {
@@ -243,14 +245,6 @@ public final class Utils {
             return "";
         }
         return texture.value + ";" + texture.signature;
-    }
-
-    private static Component applyHeadStyle(Component component, String resolvedName, boolean shadowEnabled) {
-        Component styled = component.hoverEvent(HoverEvent.showText(Component.text(resolvedName)));
-        if (!shadowEnabled) {
-            styled = styled.shadowColor(ShadowColor.none());
-        }
-        return styled;
     }
 
     private static Component resetTabHeadStyle(Component component) {
@@ -294,131 +288,47 @@ public final class Utils {
                 .decoration(TextDecoration.UNDERLINED, false);
     }
 
-    private static void applyResolvedProperties(PlayerHeadObjectContents.Builder builder, Collection<ResolvedProperty> properties) {
-        for (ResolvedProperty property : properties) {
-            if (property.name == null || property.value == null) {
-                continue;
-            }
-
-            PlayerHeadObjectContents.ProfileProperty profileProperty = property.signature == null || property.signature.isBlank()
-                    ? PlayerHeadObjectContents.property(property.name, property.value)
-                    : PlayerHeadObjectContents.property(property.name, property.value, property.signature);
-            builder.profileProperty(profileProperty);
-        }
-    }
-
-    private static Collection<ResolvedProperty> resolveSkinProperties(UUID playerId, String playerName) {
-        List<ResolvedProperty> skinsRestorerProperties = getSkinsRestorerProperties(playerId, playerName);
-        if (!skinsRestorerProperties.isEmpty()) {
-            return skinsRestorerProperties;
-        }
-
-        List<ResolvedProperty> liveProfileProperties = getOnlinePlayerProperties(playerId);
-        if (!liveProfileProperties.isEmpty()) {
-            return liveProfileProperties;
-        }
-
-        return List.of();
-    }
-
-    private static List<ResolvedProperty> getOnlinePlayerProperties(UUID playerId) {
-        if (playerId == null) {
-            return List.of();
-        }
-
-        Player player = Bukkit.getPlayer(playerId);
-        if (player == null) {
-            return List.of();
-        }
-
-        PlayerProfile playerProfile = player.getPlayerProfile();
-        if (playerProfile == null || !playerProfile.hasTextures()) {
-            return List.of();
-        }
-
-        return toResolvedProperties(playerProfile.getProperties());
-    }
-
-    private static List<ResolvedProperty> getSkinsRestorerProperties(UUID playerId, String playerName) {
-        if (playerId == null || playerName == null || playerName.isBlank()) {
-            return List.of();
-        }
-        if (Bukkit.getPluginManager().getPlugin("SkinsRestorer") == null) {
-            return List.of();
-        }
-
-        try {
-            Class<?> providerClass = Class.forName("net.skinsrestorer.api.SkinsRestorerProvider");
-            Object api = providerClass.getMethod("get").invoke(null);
-            Object playerStorage = api.getClass().getMethod("getPlayerStorage").invoke(api);
-            Object optionalProperty = playerStorage.getClass()
-                    .getMethod("getSkinForPlayer", UUID.class, String.class)
-                    .invoke(playerStorage, playerId, playerName);
-
-            if (!(optionalProperty instanceof Optional<?> optional) || optional.isEmpty()) {
-                return List.of();
-            }
-
-            Object property = optional.get();
-            String value = invokeString(property, "getValue");
-            if (value == null) {
-                value = invokeString(property, "value");
-            }
-
-            String signature = invokeString(property, "getSignature");
-            if (signature == null) {
-                signature = invokeString(property, "signature");
-            }
-
-            if (value == null || value.isBlank()) {
-                return List.of();
-            }
-
-            return List.of(new ResolvedProperty("textures", value, signature));
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return List.of();
-        }
-    }
-
-    private static List<ResolvedProperty> toResolvedProperties(Collection<?> properties) {
-        List<ResolvedProperty> result = new ArrayList<>();
-        for (Object property : properties) {
-            String name = invokeString(property, "getName");
-            String value = invokeString(property, "getValue");
-            String signature = invokeString(property, "getSignature");
-            if (name != null && value != null) {
-                result.add(new ResolvedProperty(name, value, signature));
-            }
-        }
-        return result;
-    }
-
-    private static String invokeString(Object target, String methodName) {
-        try {
-            Method method = target.getClass().getMethod(methodName);
-            Object value = method.invoke(target);
-            return Objects.toString(value, null);
-        } catch (ReflectiveOperationException ignored) {
-            return null;
-        }
-    }
-
     private static String extractTextureHash(String textureValue) {
+        if (textureValue == null || textureValue.isBlank()) {
+            return "";
+        }
         try {
             String decoded = new String(Base64.getDecoder().decode(textureValue), StandardCharsets.UTF_8);
-            Matcher matcher = TEXTURE_URL_PATTERN.matcher(decoded);
-            return matcher.find() ? matcher.group(1) : null;
-        } catch (IllegalArgumentException ignored) {
-            return null;
+            JsonElement current = JsonParser.parseString(decoded);
+            // A profile may contain CAPE or ELYTRA before SKIN.
+            for (String key : new String[]{"textures", "SKIN", "url"}) {
+                if (current == null || !current.isJsonObject()) {
+                    return "";
+                }
+                current = current.getAsJsonObject().get(key);
+            }
+            if (current != null && current.isJsonPrimitive() && current.getAsJsonPrimitive().isString()) {
+                Matcher matcher = TEXTURE_URL_PATTERN.matcher(current.getAsString());
+                if (matcher.matches()) {
+                    return matcher.group(1);
+                }
+            }
+        } catch (IllegalArgumentException | JsonParseException ignored) {
+            // Malformed provider data. Fall back to the player's identity.
         }
-    }
-
-    private record ResolvedProperty(String name, String value, String signature) {
+        return "";
     }
 
     /**
-     * Immutable texture payload used by placeholder formatters.
+     * The TAB relational placeholder runs once per viewer/target pair. Decode
+     * the skin hash once per cached texture, not on every render.
      */
-    public record TextureData(String value, String signature) {
+    public record TextureData(String value, String signature, String hash) {
+        public TextureData(String value, String signature) {
+            this(value, signature, null);
+        }
+
+        public TextureData {
+            String decoded = extractTextureHash(value);
+            if (hash != null && !hash.equals(decoded)) {
+                throw new IllegalArgumentException("Texture hash does not match the skin property");
+            }
+            hash = decoded;
+        }
     }
 }

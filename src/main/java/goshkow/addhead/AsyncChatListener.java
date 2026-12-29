@@ -28,11 +28,11 @@ public final class AsyncChatListener implements Listener {
         if (!plugin.isChatFeatureEnabled()) {
             return;
         }
+        // The renderer runs once per viewer. Probe for skin changes once per
+        // message, subject to the same per-player cooldown as the cache.
+        skinService.refreshAfterChat(event.getPlayer().getUniqueId(), event.getPlayer().getName());
         ChatRenderer currentRenderer = event.renderer();
         event.renderer((source, sourceDisplayName, message, viewer) -> {
-            skinService.refreshLater(source.getUniqueId(), source.getName(), 1L);
-            skinService.refreshLater(source.getUniqueId(), source.getName(), 20L);
-            skinService.refreshLater(source.getUniqueId(), source.getName(), 60L);
             Component rendered = currentRenderer.render(source, sourceDisplayName, message, viewer);
             if (!plugin.shouldRenderChatHeadFor(viewer)) {
                 return rendered;

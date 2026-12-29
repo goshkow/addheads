@@ -167,11 +167,10 @@ public final class UpdateCheckerService {
         }
 
         pendingDownloads.put(player.getUniqueId(), candidate.sourceKey());
-        player.sendMessage(Component.text()
+        player.sendMessage(Component.empty()
                 .append(Component.text("Type ", NamedTextColor.GRAY))
                 .append(Component.text("update", NamedTextColor.WHITE))
-                .append(Component.text(" in chat to confirm the download.", NamedTextColor.GRAY))
-                .build());
+                .append(Component.text(" in chat to confirm the download.", NamedTextColor.GRAY)));
     }
 
     public boolean confirmPendingDownload(Player player, String message) {
@@ -214,14 +213,13 @@ public final class UpdateCheckerService {
                 }
 
                 Path savedFile = downloadToUpdateFolder(candidate);
-                reply(sender, Component.text()
+                reply(sender, Component.empty()
                         .append(Component.text("Downloaded ", NamedTextColor.GRAY))
                         .append(Component.text(candidate.fileName(), NamedTextColor.WHITE))
                         .append(Component.text(" to ", NamedTextColor.GRAY))
                         .append(Component.text(savedFile.toString(), NamedTextColor.WHITE))
                         .append(Component.newline())
-                        .append(Component.text("Restart the server to apply the update.", NamedTextColor.GRAY))
-                        .build());
+                        .append(Component.text("Restart the server to apply the update.", NamedTextColor.GRAY)));
             } catch (Exception exception) {
                 plugin.getLogger().warning("Update download failed: " + exception.getMessage());
                 reply(sender, Component.text("Failed to download the update: " + exception.getMessage(), NamedTextColor.GRAY));
@@ -509,13 +507,12 @@ public final class UpdateCheckerService {
 
     private Component buildMessage(UpdateState state) {
         String current = state.currentVersion().display();
-        Component header = Component.text()
+        Component header = Component.empty()
                 .append(Component.text("[AddHeads] ", NamedTextColor.AQUA))
                 .append(Component.text("A new version is available", NamedTextColor.WHITE))
                 .append(Component.text(" (current ", NamedTextColor.GRAY))
                 .append(Component.text(current, NamedTextColor.WHITE))
-                .append(Component.text(")", NamedTextColor.GRAY))
-                .build();
+                .append(Component.text(")", NamedTextColor.GRAY));
 
         Component body = Component.empty();
         if (state.github() != null) {
@@ -529,22 +526,20 @@ public final class UpdateCheckerService {
                     .append(Component.text(state.modrinth().version().display(), NamedTextColor.WHITE));
         }
 
-        Component buttons = Component.text()
+        Component buttons = Component.empty()
                 .append(button("Download latest", "/hd update latest"))
                 .append(Component.space())
                 .append(button("Open GitHub", state.github() != null ? state.github().url() : GITHUB_LATEST_URL))
                 .append(Component.space())
                 .append(Component.text("|", NamedTextColor.DARK_GRAY))
                 .append(Component.space())
-                .append(button("Open Modrinth", state.modrinth() != null ? state.modrinth().url() : MODRINTH_LATEST_URL))
-                .build();
+                .append(button("Open Modrinth", state.modrinth() != null ? state.modrinth().url() : MODRINTH_LATEST_URL));
 
-        return Component.text()
+        return Component.empty()
                 .append(header)
                 .append(body)
                 .append(Component.newline())
-                .append(buttons)
-                .build();
+                .append(buttons);
     }
 
     private Component button(String label, String url) {

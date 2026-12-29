@@ -32,18 +32,22 @@ AddHeads also exposes a public API and PlaceholderAPI outputs so other plugins c
 
 ### Requirements
 
-- Paper / Purpur / Folia `26.4+`
-- Java `25`
+- One JAR for Paper, Purpur and Folia, with a minimum server API of `1.21.4`.
+- Use the Java version required by your server. The plugin targets Java 21. Paper 26.x and builds from source require JDK 25.
+- Native inline heads require Minecraft 1.21.9 or later. On 1.21.4–1.21.8, chat and JSON use ☺ with a player head item on hover. TAB and MiniMessage show ☺.
+- To build from source, run `mvn clean verify` with JDK 25.
 
 Optional:
 
 - PlaceholderAPI
 - SkinsRestorer
+- TAB
+- ProtocolLib for per-viewer formatting on Paper/Purpur
 
 ### Installation
 
-1. Build or download `AddHeads-1.4.0.jar`.
-2. Place it into your server `plugins/` folder.
+1. Build or [download AddHeads-1.4.0.jar](https://github.com/goshkow/addheads/releases/download/1.4.0/AddHeads-1.4.0.jar).
+2. Stop the server and replace the old AddHeads JAR in `plugins/`. Keep the data folder. On Folia, remove old copies such as 1.2.3 and 1.2.7 which lack the Folia flag.
 3. Start or restart the server.
 4. Edit `config.yml` and `languages/*.yml` if needed.
 5. Use `/hd settings` or `/hd reload` after making changes.
@@ -131,6 +135,16 @@ Built-in API events:
 
 ### PlaceholderAPI
 
+Choose the placeholder that matches the receiving plugin. Expand PlaceholderAPI first, then parse the result.
+
+| Receiver | Placeholder | Result |
+| --- | --- | --- |
+| Adventure MiniMessage | `%addhead_minimessage%` or `%addhead_chat_minimessage%` | A standard account head by UUID or name. Custom skins can differ from the account skin. |
+| TAB | `%addhead_tab%` | Cached skin hash or player identity, followed by the configured spacing. Use `%addhead_tab_signed_tag%` without spacing. |
+| JSON component parser | `%addhead_head%` or `%addhead_chat_json%` | A serialized component, including the cached skin when available. |
+
+If you see literal JSON in chat, the receiving plugin is displaying plain text. Use its component or MiniMessage mode, or enable AddHeads chat decoration and omit the placeholder. The built-in chat path preserves item hovers and click actions. The legacy `%addhead_format_signed_tag%` requires a custom parser. TAB's `<head_texture:...>` is specific to TAB.
+
 Core placeholders:
 
 - `%addhead_head%`
@@ -144,6 +158,7 @@ Core placeholders:
 Format-aware placeholders:
 
 - `%addhead_format_json%`
+- `%addhead_format_minimessage%`
 - `%addhead_format_signed_tag%`
 - `%addhead_format_texture_tag%`
 - `%addhead_format_id_tag%`
@@ -162,26 +177,24 @@ Target-aware placeholders:
 - `%addhead_tab_signed_tag%`
 - `%addhead_tab_separator%`
 - `%addhead_tab_json%`
+- `%addhead_tab_minimessage%`
 
 The `chat_*` and `tab_*` forms use the plugin's default spacing and shadow settings for those targets.
 
 ### Skin Sources
 
-AddHeads resolves textures in this order:
+Rendering reads the cache immediately. A missing skin queues an asynchronous lookup. Up to four lookups run at once with at most 256 waiting. Repeated requests for one UUID share a lookup. Failed lookups keep the last known skin and wait 15 seconds before retrying.
 
 1. SkinsRestorer
 2. live Paper player profile
 3. Paper profile update lookup
 4. Mojang profile/session lookup by player name
-5. cached value already resolved by AddHeads
 
 ### Notes
 
 - AddHeads does not require a resource pack.
 - No additional client mods are needed.
-- Everything works on a vanilla client.
 - The default player-list head path does not require manual placeholder setup.
-- AddHeads is designed to work with any plugin that rewrites chat or player-list names later.
 - `%addhead_tab%` remains available as an optional export format for custom layouts, but it is not required for the default player-list path.
 - `/hd update` queues a download and asks for a chat confirmation (`update`) before the file is copied into `plugins/update`.
 
@@ -219,18 +232,22 @@ AddHeads не перехватывает форматирование чата �
 
 ### Требования
 
-- Paper / Purpur / Folia `26.4+`
-- Java `25`
+- Один JAR для Paper, Purpur и Folia. Минимальная версия API сервера — `1.21.4`.
+- Используйте Java, которую требует ваш сервер. Плагин совместим с Java 21. Для Paper 26.x и сборки из исходников нужен JDK 25.
+- Встроенные головы в тексте доступны с Minecraft 1.21.9. На 1.21.4–1.21.8 чат и JSON показывают ☺ с подсказкой предмета «Голова игрока» при наведении. В TAB и MiniMessage выводится ☺.
+- Для сборки запустите `mvn clean verify` с JDK 25.
 
 Опционально:
 
 - PlaceholderAPI
 - SkinsRestorer
+- TAB
+- ProtocolLib для индивидуального отображения списка игроков на Paper/Purpur
 
 ### Установка
 
-1. Соберите или скачайте `AddHeads-1.4.0.jar`.
-2. Положите его в папку `plugins/`.
+1. Соберите или [скачайте AddHeads-1.4.0.jar](https://github.com/goshkow/addheads/releases/download/1.4.0/AddHeads-1.4.0.jar).
+2. Остановите сервер и замените старый JAR в `plugins/`. Сохраните папку данных. На Folia уберите старые копии плагина, например 1.2.3 и 1.2.7, в которых нет флага поддержки Folia.
 3. Запустите или перезапустите сервер.
 4. При необходимости отредактируйте `config.yml` и `languages/*.yml`.
 5. После изменений используйте `/hd settings` или `/hd reload`.
@@ -318,7 +335,17 @@ if (api != null) {
 
 ### PlaceholderAPI
 
-Базовые placeholders:
+Выбирайте плейсхолдер под формат принимающего плагина. Сначала он должен подставить значение из PlaceholderAPI, затем разобрать результат.
+
+| Формат | Плейсхолдер | Результат |
+| --- | --- | --- |
+| Adventure MiniMessage | `%addhead_minimessage%` или `%addhead_chat_minimessage%` | Голова по UUID или имени. Скин аккаунта может отличаться от скина из SkinsRestorer. |
+| TAB | `%addhead_tab%` | Хеш скина из кэша или идентификатор игрока с настроенным отступом. Для вывода без отступа используйте `%addhead_tab_signed_tag%`. |
+| Компонент JSON | `%addhead_head%` или `%addhead_chat_json%` | Компонент с данными скина, если они уже в кэше. |
+
+Если в чате виден текст JSON, включите в принимающем плагине разбор компонентов или MiniMessage. Можно также убрать плейсхолдер и включить встроенное оформление чата AddHeads. Оно сохраняет подсказки предметов и обработчики кликов. Старый `%addhead_format_signed_tag%` требует специального парсера. Тег `<head_texture:...>` предназначен для TAB.
+
+Основные плейсхолдеры:
 
 - `%addhead_head%`
 - `%addhead_tab%`
@@ -331,6 +358,7 @@ if (api != null) {
 Форматные placeholders:
 
 - `%addhead_format_json%`
+- `%addhead_format_minimessage%`
 - `%addhead_format_signed_tag%`
 - `%addhead_format_texture_tag%`
 - `%addhead_format_id_tag%`
@@ -349,26 +377,24 @@ if (api != null) {
 - `%addhead_tab_signed_tag%`
 - `%addhead_tab_separator%`
 - `%addhead_tab_json%`
+- `%addhead_tab_minimessage%`
 
 Формы `chat_*` и `tab_*` используют дефолтные настройки spacing и shadow для соответствующей цели.
 
 ### Источники скинов
 
-AddHeads берёт текстуры в таком порядке:
+При выводе AddHeads сразу читает кэш. Если скина нет, плагин запускает фоновый поиск. Одновременно выполняется до четырёх поисков, в очереди ждут до 256. Запросы для одного UUID объединяются. При сбое плагин сохраняет последний известный скин и откладывает повторную попытку на 15 секунд.
 
 1. SkinsRestorer
-2. live Paper player profile
-3. Paper profile update lookup
-4. Mojang profile/session lookup по имени игрока
-5. уже закэшированное значение AddHeads
+2. Текущий профиль игрока на сервере
+3. Обновление профиля через Paper
+4. Запрос профиля и сессии Mojang по имени игрока
 
 ### Примечания
 
 - AddHeads не требует resource pack.
 - Дополнительные клиентские моды не нужны.
-- Всё работает на vanilla client.
 - Для стандартной подстановки головы в список игроков ничего вручную настраивать не нужно.
-- Плагин рассчитан на работу с любыми другими плагинами, которые форматируют чат или позже переписывают имя игрока в списке.
 - `%addhead_tab%` остаётся как опциональный формат для кастомных раскладок, но для стандартного пути он не обязателен.
 
 ### Лицензия

@@ -2,14 +2,13 @@
 
 ## 1.4.0
 
-- Updated the plugin to Paper 26.4.1: the build now targets `io.papermc.paper:paper-api:26.4.1.build.81-alpha` instead of Purpur `1.21.11`, following Mojang's new year-based versioning scheme.
-- Raised the minimum Java version from 21 to 25, as required by Paper 26.4.
-- Set `api-version` to `26.4` in `plugin.yml`.
-- Updated the Adventure API to 5.2.0 (bundled with Paper 26.4), kept the existing head/object component rendering.
-- Updated build tooling: Maven compiler plugin 3.16.0, Surefire 3.7.0, JUnit Jupiter 6.1.3, Mockito 5.25.0, Gson 2.15.0.
-- Fixed a `NoClassDefFoundError` on servers without ProtocolLib: all ProtocolLib types are now isolated in a nested `Impl` class that is only loaded when ProtocolLib is present, so the plugin enables and falls back to the global player-list head path.
-- Fixed shutdown races: scheduling through a disabled plugin no longer throws `IllegalPluginAccessException` (async skin lookups finishing after `onDisable` are dropped), and queued one-shot async skin tasks are cancelled on disable so Paper no longer nags about unshut-down async tasks.
-- Fixed player-list prefixes staying on the old group after a rank change when `TAB` is installed. AddHeads re-applied its own stored prefix instead of TAB's current one, so the change only showed after a rejoin or `/tab reload`.
+- Integrated PR #15 for Paper 26.4.1. Build with JDK 25. One JAR retains Java 21 bytecode and a minimum server API of 1.21.4.
+- Added a compatibility mode for Minecraft 1.21.4–1.21.8 (#8). Chat and JSON show ☺ with a player head item on hover. Native inline heads require 1.21.9 or later.
+- Fixed default skins on a cold cache and corrected TAB placeholder markup (#12). Use `%addhead_minimessage%` with a MiniMessage parser. `%addhead_head%` still returns JSON for component integrations.
+- Bounded skin lookups to four concurrent workers with 256 queued requests. Duplicate requests share a lookup, failed requests back off and late results cannot overwrite a new session (#13).
+- Kept Folia support on 26.1.2 and newer. Entity operations use the owning scheduler, including profile capture and reload. Retired entities release their pending skin lookup (#14).
+- Isolated the optional ProtocolLib integration and fixed Adventure 4/5 team formatting. TAB group prefixes update without a rejoin, while other plugins' custom prefixes survive refresh.
+- Cancelled pending skin tasks on shutdown and handled the race between task submission and disabling the plugin.
 
 ## 1.3.0
 

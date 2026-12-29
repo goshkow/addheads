@@ -18,7 +18,8 @@ public enum HeadFormat {
     TEXTURE_HASH("texture_hash"),
     SIGNED_TEXTURE("signed_texture"),
     SEPARATOR("separator"),
-    SKIN_READY("skin_ready");
+    SKIN_READY("skin_ready"),
+    MINIMESSAGE("minimessage");
 
     private final String key;
 

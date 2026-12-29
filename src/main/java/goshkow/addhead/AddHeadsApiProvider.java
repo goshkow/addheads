@@ -44,7 +44,9 @@ public final class AddHeadsApiProvider implements AddHeadsProvider {
      * @return TAB-compatible head markup or an empty string
      */
     String getTabHeadMarkup(UUID playerId, String playerName) {
-        String textureHash = Utils.buildTabTextureHash(plugin.getSkinService(), playerId, playerName);
+        String textureHash = Utils.supportsPlayerHeads()
+                ? Utils.buildTabTextureHash(plugin.getSkinService(), playerId, playerName)
+                : "";
         return Utils.buildTabHeadMarkup(playerId, playerName, textureHash);
     }
 
@@ -95,7 +97,10 @@ public final class AddHeadsApiProvider implements AddHeadsProvider {
         HeadRenderOptions resolved = options == null ? getDefaultOptions(HeadRenderTarget.CUSTOM) : options;
         return switch (format) {
             case JSON_COMPONENT -> GsonComponentSerializer.gson().serialize(getHeadComponent(playerId, playerName, resolved));
-            case SIGNED_TAG -> Utils.buildTabSignedTexture(plugin.getSkinService(), playerId, playerName);
+            case MINIMESSAGE -> Utils.buildMiniMessageHead(playerId, playerName);
+            case SIGNED_TAG -> resolved.target() == HeadRenderTarget.TAB
+                    ? getTabHeadMarkup(playerId, playerName)
+                    : Utils.buildTabSignedTexture(plugin.getSkinService(), playerId, playerName);
             case TEXTURE_TAG -> Utils.buildTabTexture(plugin.getSkinService(), playerId, playerName);
             case ID_TAG -> Utils.buildTabId(playerId);
             case NAME_TAG -> Utils.buildTabName(playerName);
@@ -107,12 +112,7 @@ public final class AddHeadsApiProvider implements AddHeadsProvider {
                 SkinTexture texture = getSkinTexture(playerId, playerName);
                 yield texture != null && texture.signature() != null ? texture.signature() : "";
             }
-            case TEXTURE_HASH -> {
-                String tag = Utils.buildTabTexture(plugin.getSkinService(), playerId, playerName);
-                yield tag.startsWith("<head:texture:") && tag.endsWith(">")
-                        ? tag.substring("<head:texture:".length(), tag.length() - 1)
-                        : "";
-            }
+            case TEXTURE_HASH -> Utils.buildTabTextureHash(plugin.getSkinService(), playerId, playerName);
             case SIGNED_TEXTURE -> Utils.buildSignedTextureValue(plugin.getSkinService(), playerId, playerName);
             case SEPARATOR -> getSeparatorText(resolved);
             case SKIN_READY -> isSkinReady(playerId, playerName) ? "true" : "false";

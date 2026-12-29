@@ -2,9 +2,11 @@ package goshkow.addhead;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Entity;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * Scheduling facade that works on both Paper/Spigot and Folia.
@@ -54,13 +56,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runGlobal(Plugin plugin, Runnable task) {
-        if (!canSchedule(plugin)) {
-            return Handle.NONE;
-        }
-        if (FOLIA) {
-            return Folia.runGlobal(plugin, task);
-        }
-        return handle(Bukkit.getScheduler().runTask(plugin, task));
+        return schedule(plugin, () -> isFolia()
+                ? Folia.runGlobal(plugin, task)
+                : handle(Bukkit.getScheduler().runTask(plugin, task)));
     }
 
     /**
@@ -72,14 +70,12 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runGlobalLater(Plugin plugin, Runnable task, long delayTicks) {
-        if (!canSchedule(plugin)) {
-            return Handle.NONE;
+        if (delayTicks <= 0L) {
+            return runGlobal(plugin, task);
         }
-        long delay = Math.max(0L, delayTicks);
-        if (FOLIA) {
-            return Folia.runGlobalLater(plugin, task, delay);
-        }
-        return handle(Bukkit.getScheduler().runTaskLater(plugin, task, delay));
+        return schedule(plugin, () -> isFolia()
+                ? Folia.runGlobalLater(plugin, task, delayTicks)
+                : handle(Bukkit.getScheduler().runTaskLater(plugin, task, delayTicks)));
     }
 
     /**
@@ -92,15 +88,10 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runGlobalTimer(Plugin plugin, Runnable task, long delayTicks, long periodTicks) {
-        if (!canSchedule(plugin)) {
-            return Handle.NONE;
-        }
-        long delay = Math.max(0L, delayTicks);
         long period = Math.max(1L, periodTicks);
-        if (FOLIA) {
-            return Folia.runGlobalTimer(plugin, task, delay, period);
-        }
-        return handle(Bukkit.getScheduler().runTaskTimer(plugin, task, delay, period));
+        return schedule(plugin, () -> isFolia()
+                ? Folia.runGlobalTimer(plugin, task, Math.max(1L, delayTicks), period)
+                : handle(Bukkit.getScheduler().runTaskTimer(plugin, task, Math.max(0L, delayTicks), period)));
     }
 
     /**
@@ -115,13 +106,13 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runFor(Plugin plugin, Entity entity, Runnable task) {
-        if (!canSchedule(plugin)) {
-            return Handle.NONE;
-        }
-        if (FOLIA && entity != null && entity.getScheduler() != null) {
-            return Folia.runFor(plugin, entity, task);
-        }
-        return runGlobal(plugin, task);
+        return runFor(plugin, entity, task, null);
+    }
+
+    static Handle runFor(Plugin plugin, Entity entity, Runnable task, Runnable retired) {
+        return isFolia() && entity != null
+                ? schedule(plugin, () -> Folia.runFor(plugin, entity, task, retired))
+                : runGlobal(plugin, task);
     }
 
     /**
@@ -134,14 +125,12 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runForLater(Plugin plugin, Entity entity, Runnable task, long delayTicks) {
-        if (!canSchedule(plugin)) {
-            return Handle.NONE;
+        if (delayTicks <= 0L) {
+            return runFor(plugin, entity, task);
         }
-        long delay = Math.max(0L, delayTicks);
-        if (FOLIA && entity != null && entity.getScheduler() != null) {
-            return Folia.runForLater(plugin, entity, task, delay);
-        }
-        return runGlobalLater(plugin, task, delay);
+        return isFolia() && entity != null
+                ? schedule(plugin, () -> Folia.runForLater(plugin, entity, task, delayTicks))
+                : runGlobalLater(plugin, task, delayTicks);
     }
 
     /**
@@ -153,13 +142,9 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runAsync(Plugin plugin, Runnable task) {
-        if (!canSchedule(plugin)) {
-            return Handle.NONE;
-        }
-        if (FOLIA) {
-            return Folia.runAsync(plugin, task);
-        }
-        return handle(Bukkit.getScheduler().runTaskAsynchronously(plugin, task));
+        return schedule(plugin, () -> isFolia()
+                ? Folia.runAsync(plugin, task)
+                : handle(Bukkit.getScheduler().runTaskAsynchronously(plugin, task)));
     }
 
     /**
@@ -172,14 +157,10 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runAsyncLater(Plugin plugin, Runnable task, long delayTicks) {
-        if (!canSchedule(plugin)) {
-            return Handle.NONE;
-        }
         long delay = Math.max(0L, delayTicks);
-        if (FOLIA) {
-            return Folia.runAsyncLater(plugin, task, delay);
-        }
-        return handle(Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, task, delay));
+        return schedule(plugin, () -> isFolia()
+                ? Folia.runAsyncLater(plugin, task, delay)
+                : handle(Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, task, delay)));
     }
 
     /**
@@ -192,15 +173,11 @@ public final class Schedulers {
      * @return cancellable handle
      */
     public static Handle runAsyncTimer(Plugin plugin, Runnable task, long delayTicks, long periodTicks) {
-        if (!canSchedule(plugin)) {
-            return Handle.NONE;
-        }
         long delay = Math.max(0L, delayTicks);
         long period = Math.max(1L, periodTicks);
-        if (FOLIA) {
-            return Folia.runAsyncTimer(plugin, task, delay, period);
-        }
-        return handle(Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, task, delay, period));
+        return schedule(plugin, () -> isFolia()
+                ? Folia.runAsyncTimer(plugin, task, delay, period)
+                : handle(Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, task, delay, period)));
     }
 
     private static Handle handle(org.bukkit.scheduler.BukkitTask task) {
@@ -213,13 +190,24 @@ public final class Schedulers {
      * lookups can finish after {@code onDisable} started, so every entry
      * point silently drops the task instead.
      */
-    private static boolean canSchedule(Plugin plugin) {
-        return plugin != null && plugin.isEnabled();
+    private static Handle schedule(Plugin plugin, Supplier<Handle> submit) {
+        if (plugin == null || !plugin.isEnabled()) {
+            return Handle.NONE;
+        }
+        try {
+            return submit.get();
+        } catch (IllegalPluginAccessException exception) {
+            // Disable can race the check above. Never hide an unrelated failure.
+            if (plugin.isEnabled()) {
+                throw exception;
+            }
+            return Handle.NONE;
+        }
     }
 
     private static boolean detectFolia() {
         try {
-            Class.forName("io.papermc.paper.threadedregions.RegionizedServer");
+            Class.forName("io.papermc.paper.threadedregions.RegionizedServer", false, Schedulers.class.getClassLoader());
             return true;
         } catch (ClassNotFoundException | LinkageError ignored) {
             return false;
@@ -248,8 +236,8 @@ public final class Schedulers {
                     .runAtFixedRate(plugin, ignored -> task.run(), delayTicks, periodTicks));
         }
 
-        static Handle runFor(Plugin plugin, Entity entity, Runnable task) {
-            return wrap(entity.getScheduler().run(plugin, ignored -> task.run(), null));
+        static Handle runFor(Plugin plugin, Entity entity, Runnable task, Runnable retired) {
+            return wrap(entity.getScheduler().run(plugin, ignored -> task.run(), retired));
         }
 
         static Handle runForLater(Plugin plugin, Entity entity, Runnable task, long delayTicks) {

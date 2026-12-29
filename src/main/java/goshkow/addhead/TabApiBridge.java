@@ -9,6 +9,8 @@ import org.bukkit.plugin.Plugin;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
 
 /**
@@ -31,6 +33,7 @@ public final class TabApiBridge {
             .build();
 
     private final AddHeads plugin;
+    private final ConcurrentMap<UUID, String> externalPrefixes = new ConcurrentHashMap<>();
     private Plugin tabPlugin;
     private ClassLoader classLoader;
     private Object tabApi;
@@ -86,6 +89,7 @@ public final class TabApiBridge {
         prefixSyncTask.cancel();
         prefixSyncTask = Schedulers.Handle.NONE;
         clearAll();
+        externalPrefixes.clear();
         unregister(playerLoadHandler);
         unregister(tabLoadHandler);
         unregisterPlaceholder();
@@ -172,6 +176,10 @@ public final class TabApiBridge {
         if (targetTabPlayer != null) {
             resetFormatting(targetTabPlayer);
         }
+    }
+
+    void forgetPlayer(UUID id) {
+        externalPrefixes.remove(id);
     }
 
     public void refreshAll() {
@@ -394,12 +402,14 @@ public final class TabApiBridge {
         }
 
         String currentCustom = invokeString(formatManager, "getCustomPrefix", tabPlayer);
+        UUID id = resolveTabPlayerUuid(tabPlayer);
+        String external = id == null ? null : externalPrefixes.remove(id);
         if (currentCustom == null || !currentCustom.startsWith(RELATIONAL_PLACEHOLDER)) {
             return;
         }
 
-        // null hands the prefix back to TAB, which keeps it up to date.
-        setStringValue(formatManager, "setPrefix", tabPlayer, null);
+        // Restore another plugin's override, or hand the prefix back to TAB.
+        setStringValue(formatManager, "setPrefix", tabPlayer, external);
     }
 
     private String resolveEffectivePrefix(Object tabPlayer) {
@@ -409,9 +419,26 @@ public final class TabApiBridge {
         }
 
         return selectBasePrefix(
+                resolveTabPlayerUuid(tabPlayer),
                 invokeString(formatManager, "getCustomPrefix", tabPlayer),
                 invokeString(formatManager, "getOriginalRawPrefix", tabPlayer)
         );
+    }
+
+    String selectBasePrefix(UUID id, String customPrefix, String originalPrefix) {
+        if (id != null) {
+            if (customPrefix == null) {
+                externalPrefixes.remove(id);
+            } else if (!customPrefix.startsWith(RELATIONAL_PLACEHOLDER)) {
+                externalPrefixes.put(id, customPrefix);
+            } else {
+                String external = externalPrefixes.get(id);
+                if (external != null) {
+                    return external;
+                }
+            }
+        }
+        return selectBasePrefix(customPrefix, originalPrefix);
     }
 
     /**
@@ -448,7 +475,10 @@ public final class TabApiBridge {
             String custom = invokeString(formatManager, customPrefix, tabPlayer);
             String original = invokeString(formatManager, originalPrefix, tabPlayer);
             if (needsPrefixSync(custom, original)) {
-                applyFormatting(tabPlayer);
+                UUID id = resolveTabPlayerUuid(tabPlayer);
+                if (id == null || !externalPrefixes.containsKey(id)) {
+                    applyFormatting(tabPlayer);
+                }
             }
         }
     }

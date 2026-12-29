@@ -84,12 +84,13 @@ public final class AddHeads extends JavaPlugin {
         updateCheckerService.start();
 
         // Placeholder outputs are the supported compatibility layer for custom layouts and external plugins.
-        if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             placeholderExpansion = new HeadPlaceholderExpansion(this);
             boolean registered = placeholderExpansion.register();
             if (registered) {
                 getLogger().info("PlaceholderAPI expansion registered successfully.");
             } else {
+                placeholderExpansion = null;
                 getLogger().warning("Failed to register PlaceholderAPI expansion.");
             }
         } else {
@@ -109,9 +110,12 @@ public final class AddHeads extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (placeholderExpansion != null && getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            placeholderExpansion.unregister();
+            placeholderExpansion = null;
+        }
         if (skinService != null) {
             skinService.stop();
-            skinService.clear();
         }
         if (updateCheckerService != null) {
             updateCheckerService.stop();
@@ -136,6 +140,10 @@ public final class AddHeads extends JavaPlugin {
     }
 
     public void reloadPlugin() {
+        if (Schedulers.isFolia() && !Bukkit.isGlobalTickThread()) {
+            Schedulers.runGlobal(this, this::reloadPlugin);
+            return;
+        }
         restoreAllTabListNames();
         tabBaseNames.clear();
         tabRenderedNames.clear();
@@ -150,15 +158,22 @@ public final class AddHeads extends JavaPlugin {
             updateCheckerService.restart();
         }
         boolean tabReloadNeeded = synchronizeTabPluginConfig();
-        if (tabApiBridge == null) {
+        if (tabApiBridge == null || !isTabFeatureEnabled()) {
             startTabApiBridge();
         }
         if (tabReloadNeeded) {
             scheduleTabReload();
         }
         for (org.bukkit.entity.Player player : Bukkit.getOnlinePlayers()) {
-            captureTabBaseName(player);
-            syncPremiumDefaults(player);
+            if (Schedulers.isFolia()) {
+                Schedulers.runFor(this, player, () -> {
+                    captureTabBaseName(player);
+                    syncPremiumDefaults(player);
+                });
+            } else {
+                captureTabBaseName(player);
+                syncPremiumDefaults(player);
+            }
         }
         refreshAllTabListNames();
         Bukkit.getPluginManager().callEvent(new AddHeadsReloadEvent());
@@ -172,7 +187,6 @@ public final class AddHeads extends JavaPlugin {
 
     public void restartSkinService() {
         if (skinService != null) {
-            skinService.clear();
             skinService.start(getCacheRefreshIntervalTicks());
         }
     }
@@ -347,6 +361,9 @@ public final class AddHeads extends JavaPlugin {
         if (playerId != null) {
             tabBaseNames.remove(playerId);
             tabRenderedNames.remove(playerId);
+            if (tabApiBridge != null) {
+                tabApiBridge.forgetPlayer(playerId);
+            }
             if (protocolLibTabViewHook != null) {
                 protocolLibTabViewHook.forgetPlayer(playerId);
             }
@@ -411,7 +428,11 @@ public final class AddHeads extends JavaPlugin {
         if (player == null) {
             return;
         }
-        Schedulers.runGlobalLater(this, () -> refreshTabListName(player), Math.max(0L, delayTicks));
+        Schedulers.runForLater(this, player, () -> {
+            if (player.isOnline()) {
+                refreshTabListName(player);
+            }
+        }, delayTicks);
     }
 
     public void refreshTabView(org.bukkit.entity.Player viewer) {
@@ -433,7 +454,11 @@ public final class AddHeads extends JavaPlugin {
         if (viewer == null) {
             return;
         }
-        Schedulers.runGlobalLater(this, () -> refreshTabView(viewer), Math.max(0L, delayTicks));
+        Schedulers.runForLater(this, viewer, () -> {
+            if (viewer.isOnline()) {
+                refreshTabView(viewer);
+            }
+        }, delayTicks);
     }
 
     public void refreshAllTabListNames() {
@@ -459,6 +484,10 @@ public final class AddHeads extends JavaPlugin {
 
     public void restoreTabListName(org.bukkit.entity.Player player) {
         if (player == null) {
+            return;
+        }
+        if (Schedulers.isFolia() && !Bukkit.isOwnedByCurrentRegion(player)) {
+            Schedulers.runFor(this, player, () -> restoreTabListName(player));
             return;
         }
         if (tabApiBridge != null && tabApiBridge.isManagingTabFormatting()) {
@@ -528,7 +557,7 @@ public final class AddHeads extends JavaPlugin {
         }
 
         Schedulers.runGlobalLater(this, () -> {
-            if (tabApiBridge != null || !isTabPluginPresent()) {
+            if (tabApiBridge != null || !isTabPluginPresent() || !isTabFeatureEnabled()) {
                 return;
             }
             TabApiBridge delayedBridge = new TabApiBridge(this);
@@ -562,7 +591,7 @@ public final class AddHeads extends JavaPlugin {
     }
 
     public boolean synchronizeTabPluginConfig() {
-        if (!isTabPluginPresent() || !isTabFeatureEnabled()) {
+        if (!Utils.supportsPlayerHeads() || !isTabPluginPresent() || !isTabFeatureEnabled()) {
             return false;
         }
 
